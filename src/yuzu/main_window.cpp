@@ -8,8 +8,11 @@
 #undef VMA_IMPLEMENTATION
 #endif
 
+#include <cstdlib>
+
 #include <boost/algorithm/string/split.hpp>
 #include "common/fs/path_util.h"
+#include "common/logging.h"
 #include "common/settings.h"
 #include "common/settings_enums.h"
 #include "frontend_common/settings_generator.h"
@@ -36,6 +39,7 @@
 #include "install_dialog.h"
 
 #include "bootmanager.h"
+#include "automation_server.h"
 #include "loading_screen.h"
 #include "qt_common/util/vk.h"
 #include "ryujinx_dialog.h"
@@ -69,6 +73,7 @@
 #include <QActionGroup>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
@@ -426,7 +431,7 @@ MainWindow::MainWindow(bool has_broken_vulkan)
     show();
 
 #ifdef ENABLE_UPDATE_CHECKER
-    if (UISettings::values.check_for_updates) {
+    if (UISettings::values.check_for_updates && qEnvironmentVariableIsEmpty("EDEN_MCP_PORT")) {
         update_future = QtConcurrent::run(
             []() -> std::optional<Common::Net::Release> { return UpdateChecker::GetUpdate(); });
         update_watcher.connect(&update_watcher, &QFutureWatcher<QString>::finished, this,
@@ -505,6 +510,8 @@ MainWindow::MainWindow(bool has_broken_vulkan)
     // to prevent the UI from blowing up.
     UpdateUITheme();
 
+    automation_server = AutomationServer::CreateFromEnvironment(this);
+
     if (QStringList args = QApplication::arguments(); args.size() >= 2) {
         QList<QByteArray> qba{};
         for (auto const& e : args)
@@ -547,6 +554,94 @@ MainWindow::~MainWindow() {
     ::close(sig_interrupt_fds[0]);
     ::close(sig_interrupt_fds[1]);
 #endif
+}
+
+bool MainWindow::AutomationLoadGame(const QString& base_path, const QString& update_path,
+                                    QString* error) {
+    if (base_path.isEmpty() || !QFileInfo::exists(base_path)) {
+        *error = tr("Base game file was not found: %1").arg(base_path);
+        return false;
+    }
+    if (!update_path.isEmpty() && !QFileInfo::exists(update_path)) {
+        *error = tr("Update file was not found: %1").arg(update_path);
+        return false;
+    }
+    if (emulation_running) {
+        ShutdownGame();
+    }
+    if (!update_path.isEmpty()) {
+        const auto result =
+            ContentManager::InstallNSP(*QtCommon::system, *QtCommon::vfs, update_path.toStdString(),
+                                       [](std::size_t, std::size_t) { return false; });
+        if (result != ContentManager::InstallResult::Success &&
+            result != ContentManager::InstallResult::Overwrite) {
+            *error = result == ContentManager::InstallResult::BaseInstallAttempted
+                         ? tr("The update path contains base-game content")
+                         : tr("Failed to install the update NSP");
+            return false;
+        }
+        Common::FS::RemoveDirRecursively(Common::FS::GetEdenPath(Common::FS::EdenPath::CacheDir) /
+                                         "game_list");
+    }
+    BootGame(base_path, ApplicationAppletParameters());
+    if (!emulation_running) {
+        *error = tr("Eden failed to boot the base game");
+        return false;
+    }
+    return true;
+}
+
+bool MainWindow::AutomationGameRunning() const {
+    return emulation_running;
+}
+
+bool MainWindow::AutomationReady() const {
+    return emulation_running && render_window != nullptr && render_window->IsLoadingComplete();
+}
+
+QSize MainWindow::AutomationScreenSize() const {
+    return render_window ? render_window->AutomationScreenshotSize() : QSize{};
+}
+
+bool MainWindow::AutomationScreenshot(const QString& path, std::function<void(bool)> completion,
+                                      QString* error) {
+    if (!emulation_running || QtCommon::emu_thread == nullptr) {
+        *error = tr("No game is running");
+        return false;
+    }
+    if (!render_window->IsLoadingComplete()) {
+        *error = tr("The game has not completed first-frame preparation");
+        return false;
+    }
+    const QFileInfo output{path};
+    if (path.isEmpty() ||
+        output.suffix().compare(QStringLiteral("png"), Qt::CaseInsensitive) != 0 ||
+        !output.absoluteDir().exists()) {
+        *error = tr("Screenshot path must be a .png in an existing directory");
+        return false;
+    }
+    if (!render_window->CaptureScreenshot(output.absoluteFilePath(), std::move(completion))) {
+        *error = tr("A screenshot is already in progress");
+        return false;
+    }
+    return true;
+}
+
+void MainWindow::AutomationKey(int key, Qt::KeyboardModifiers modifiers, bool pressed) {
+    render_window->AutomationKey(key, modifiers, pressed);
+}
+
+void MainWindow::AutomationButton(std::size_t player_index, int button, bool pressed) {
+    render_window->AutomationButton(player_index, button, pressed);
+}
+
+void MainWindow::AutomationTouch(float x, float y, std::size_t finger_id, int action) {
+    render_window->AutomationTouch(x, y, finger_id, action);
+}
+
+void MainWindow::AutomationShutdown() {
+    Common::Log::Stop();
+    std::_Exit(EXIT_SUCCESS);
 }
 
 void MainWindow::AmiiboSettingsShowDialog(const Core::Frontend::CabinetParameters& parameters,

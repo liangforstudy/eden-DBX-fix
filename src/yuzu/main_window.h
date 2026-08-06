@@ -10,6 +10,7 @@
 #include <optional>
 
 #include <filesystem>
+#include <functional>
 #include <QMainWindow>
 #include <QMessageBox>
 #include <QPushButton>
@@ -41,6 +42,7 @@
 #endif
 
 class QtConfig;
+class AutomationServer;
 class EmuThread;
 class GameList;
 class GImageInfo;
@@ -175,6 +177,17 @@ public:
     void AcceptDropEvent(QDropEvent* event);
 
     std::filesystem::path GetShortcutPath(QtCommon::Game::ShortcutTarget target);
+
+    bool AutomationLoadGame(const QString& base_path, const QString& update_path, QString* error);
+    bool AutomationGameRunning() const;
+    bool AutomationReady() const;
+    QSize AutomationScreenSize() const;
+    bool AutomationScreenshot(const QString& path, std::function<void(bool)> completion,
+                              QString* error);
+    void AutomationKey(int key, Qt::KeyboardModifiers modifiers, bool pressed);
+    void AutomationButton(std::size_t player_index, int button, bool pressed);
+    void AutomationTouch(float x, float y, std::size_t finger_id, int action);
+    void AutomationShutdown();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -538,6 +551,7 @@ private:
 
     UserDataMigrator user_data_migrator;
     std::unique_ptr<QtConfig> config;
+    std::unique_ptr<AutomationServer> automation_server;
 
     // Whether emulation is currently running in yuzu.
     bool emulation_running = false;

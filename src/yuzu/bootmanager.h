@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <utility>
 
@@ -116,7 +117,13 @@ public:
 
     bool IsLoadingComplete() const;
 
-    void CaptureScreenshot(const QString& screenshot_path);
+    bool CaptureScreenshot(const QString& screenshot_path,
+                           std::function<void(bool)> completion = {});
+
+    QSize AutomationScreenshotSize() const;
+    void AutomationKey(int key, Qt::KeyboardModifiers modifiers, bool pressed);
+    void AutomationButton(std::size_t player_index, int button, bool pressed);
+    void AutomationTouch(float x, float y, std::size_t finger_id, int action);
 
     /**
      * Instructs the window to re-launch the application using the specified program_index.

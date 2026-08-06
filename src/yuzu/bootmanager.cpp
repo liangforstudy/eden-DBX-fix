@@ -59,6 +59,7 @@
 #include "input_common/drivers/tas_input.h"
 #include "input_common/drivers/touch_screen.h"
 #include "input_common/main.h"
+#include "input_common/drivers/virtual_gamepad.h"
 #include "qt_common/qt_common.h"
 #include "video_core/gpu.h"
 #include "video_core/renderer_base.h"
@@ -787,13 +788,14 @@ void GRenderWindow::ReleaseRenderTarget() {
     main_context.reset();
 }
 
-void GRenderWindow::CaptureScreenshot(const QString& screenshot_path) {
+bool GRenderWindow::CaptureScreenshot(const QString& screenshot_path,
+                                      std::function<void(bool)> completion) {
     auto& renderer = QtCommon::system->Renderer();
 
     if (renderer.IsScreenshotPending()) {
         LOG_WARNING(Render,
                     "A screenshot is already requested or in progress, ignoring the request");
-        return;
+        return false;
     }
 
     const Layout::FramebufferLayout layout{[]() {
@@ -814,17 +816,69 @@ void GRenderWindow::CaptureScreenshot(const QString& screenshot_path) {
         [=, this](bool invert_y) {
             const std::string std_screenshot_path = screenshot_path.toStdString();
 #if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
-            if (screenshot_image.flipped(invert_y ? Qt::Vertical : (Qt::Orientations)0)
-                    .save(screenshot_path)) {
+            const bool saved =
+                screenshot_image.flipped(invert_y ? Qt::Vertical : (Qt::Orientations)0)
+                    .save(screenshot_path);
 #else
-            if (screenshot_image.mirrored(false, invert_y).save(screenshot_path)) {
+            const bool saved = screenshot_image.mirrored(false, invert_y).save(screenshot_path);
 #endif
+            if (saved) {
                 LOG_INFO(Frontend, "Screenshot saved to \"{}\"", std_screenshot_path);
             } else {
                 LOG_ERROR(Frontend, "Failed to save screenshot to \"{}\"", std_screenshot_path);
             }
+            if (completion) {
+                completion(saved);
+            }
         },
         layout);
+    return true;
+}
+
+QSize GRenderWindow::AutomationScreenshotSize() const {
+    u32 height = UISettings::values.screenshot_height.GetValue();
+    if (height == 0) {
+        height = Settings::IsDockedMode() ? Layout::ScreenDocked::Height
+                                          : Layout::ScreenUndocked::Height;
+        height *= Settings::values.resolution_info.up_factor;
+    }
+    return QSize{static_cast<int>(
+                     UISettings::CalculateWidth(height, Settings::values.aspect_ratio.GetValue())),
+                 static_cast<int>(height)};
+}
+
+void GRenderWindow::AutomationKey(int key, Qt::KeyboardModifiers modifiers, bool pressed) {
+    const auto switch_modifier = QtModifierToSwitchModifier(modifiers);
+    const auto switch_key = QtKeyToSwitchKey(static_cast<Qt::Key>(key));
+    input_subsystem->GetKeyboard()->SetKeyboardModifiers(switch_modifier);
+    if (pressed) {
+        input_subsystem->GetKeyboard()->PressKeyboardKey(switch_key);
+        input_subsystem->GetKeyboard()->PressKey(key);
+    } else {
+        input_subsystem->GetKeyboard()->ReleaseKeyboardKey(switch_key);
+        input_subsystem->GetKeyboard()->ReleaseKey(key);
+    }
+}
+
+void GRenderWindow::AutomationButton(std::size_t player_index, int button, bool pressed) {
+    input_subsystem->GetVirtualGamepad()->SetButtonState(player_index, button, pressed);
+}
+
+void GRenderWindow::AutomationTouch(float x, float y, std::size_t finger_id, int action) {
+    auto* touch = input_subsystem->GetTouchScreen();
+    switch (action) {
+    case 0:
+        touch->TouchPressed(x, y, finger_id);
+        break;
+    case 1:
+        touch->TouchMoved(x, y, finger_id);
+        break;
+    case 2:
+        touch->TouchReleased(finger_id);
+        break;
+    default:
+        break;
+    }
 }
 
 bool GRenderWindow::IsLoadingComplete() const {
