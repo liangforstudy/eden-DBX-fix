@@ -17,8 +17,8 @@ cmake --build build-mcp-clang --target eden.exe --parallel 8
 
 The matching MCP release and protocol documentation are available at:
 
-- <https://github.com/Leuconoe/eden-mcp/releases/tag/v0.4.0>
-- <https://github.com/Leuconoe/eden-mcp/blob/v0.4.0/docs/control-protocol.md>
+- <https://github.com/Leuconoe/eden-mcp/releases/tag/v0.5.0>
+- <https://github.com/Leuconoe/eden-mcp/blob/v0.5.0/docs/control-protocol.md>
 
 This repository and the resulting Eden executable remain licensed under GPL-3.0-or-later. No
 console keys, firmware, NAND data, game files, updates, saves, or screenshots are included.
