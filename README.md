@@ -42,6 +42,7 @@ If anything there (or here) is confusing, [open an issue](../../issues) and ask.
 | 7 | RTX 5060 | Test build 2 | No device loss and no bright room in 20 minutes |
 | 8 | RTX 5060 | Test build 3 | One session of about 3 hours: areas turned white or tinted, and stayed that way until restart. A separate session closed in a fight with an access violation |
 | 9 | GTX 1050 | Test build 3 | Julet Town and Muse Coast went white 15 minutes in, right after the first rejected DMA uploads, and recovered on their own later |
+| 10 | GTX 1050 | Test build 4 | No white or tinted areas in 32 minutes, including the Julet Town archway load that broke run 9. The stale-alias fix ran 32 times, mostly right when that load uploaded new lighting textures |
 
 The GTX 1050 is an i7-8750H laptop with driver 546.33. The RTX 5060 is the original i7-14650HX laptop from the bug report.
 
