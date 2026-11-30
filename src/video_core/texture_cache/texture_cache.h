@@ -2541,8 +2541,25 @@ void TextureCache<P>::SynchronizeAliases(ImageId image_id) {
     bool any_modified = True(image.flags & ImageFlagBits::GpuModified);
     u64 most_recent_tick = image.modification_tick;
     for (const AliasedImage& aliased : image.aliased_images) {
-        ImageBase& aliased_image = slot_images[aliased.id];
+        Image& aliased_image = slot_images[aliased.id];
         if (image.modification_tick < aliased_image.modification_tick) {
+            // A CPU or DMA write since the alias was last used means its host copy is stale.
+            // Reload it from guest memory first, or the stale data is copied over this image.
+            if (True(aliased_image.flags & ImageFlagBits::CpuModified)) {
+                static std::atomic<u32> stale_alias_count{0};
+                const u32 n = ++stale_alias_count;
+                if (n <= 32 || n % 256 == 0) {
+                    LOG_WARNING(HW_GPU,
+                                "Stale alias #{} refreshed before sync: image id={} {}x{} levels={} "
+                                "flags={:#x}, into image id={} {}x{} levels={}",
+                                n, aliased.id.index, aliased_image.info.size.width,
+                                aliased_image.info.size.height,
+                                aliased_image.info.resources.levels, u32(aliased_image.flags),
+                                image_id.index, image.info.size.width, image.info.size.height,
+                                image.info.resources.levels);
+                }
+                RefreshContents(aliased_image, aliased.id);
+            }
             most_recent_tick = (std::max)(most_recent_tick, aliased_image.modification_tick);
             aliased_images.push_back(&aliased);
             any_rescaled |= True(aliased_image.flags & ImageFlagBits::Rescaled);

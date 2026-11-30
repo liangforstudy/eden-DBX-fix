@@ -4,10 +4,14 @@
 // SPDX-FileCopyrightText: 2014 Citra Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <climits>
 #include <cstdlib>
+#include <ctime>
+#include <filesystem>
+#include <vector>
 #include <regex>
 #include <thread>
 
@@ -240,13 +244,56 @@ struct ColorConsoleBackend final : public Backend {
 /// @brief Backend that writes to a file passed into the constructor
 struct FileBackend final : public Backend {
     explicit FileBackend(const std::filesystem::path filename) noexcept {
-        auto old_filename = filename;
-        old_filename += ".old.txt";
-        // Existence checks are done within the functions themselves.
-        // We don't particularly care if these succeed or not.
-        void(FS::RemoveFile(old_filename));
-        void(FS::RenameFile(filename, old_filename));
+        ArchivePreviousLog(filename);
         file.emplace(filename, FS::FileAccessMode::Write, FS::FileType::TextFile);
+    }
+
+    /// Renames the previous log to <stem>_<date of its last write><ext> and keeps only the
+    /// newest few. Failures are ignored, logging must still start.
+    static void ArchivePreviousLog(const std::filesystem::path& filename) noexcept {
+        namespace fs = std::filesystem;
+        constexpr size_t kept_old_logs = 6;
+        std::error_code ec;
+        if (!fs::is_regular_file(filename, ec))
+            return;
+
+        const auto mtime = fs::last_write_time(filename, ec);
+        if (ec)
+            return;
+        // Portable file_clock -> system_clock conversion
+        const auto sys_time = std::chrono::system_clock::now() +
+            std::chrono::duration_cast<std::chrono::system_clock::duration>(mtime - fs::file_time_type::clock::now());
+        const std::time_t t = std::chrono::system_clock::to_time_t(sys_time);
+        std::tm tm{};
+#ifdef _WIN32
+        localtime_s(&tm, &t);
+#else
+        localtime_r(&t, &tm);
+#endif
+        const auto dir = filename.parent_path();
+        const auto stem = filename.stem().string();
+        const auto ext = filename.extension().string();
+        const auto base = fmt::format("{}_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}", stem, tm.tm_year + 1900,
+                                      tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+        auto target = dir / (base + ext);
+        for (int i = 2; fs::exists(target, ec) && i < 100; ++i)
+            target = dir / fmt::format("{}_{}{}", base, i, ext);
+        fs::rename(filename, target, ec);
+
+        std::vector<fs::path> old_logs;
+        const auto prefix = stem + "_";
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            const auto name = it->path().filename().string();
+            std::error_code type_ec;
+            if (it->is_regular_file(type_ec) && name.starts_with(prefix) && name.ends_with(ext))
+                old_logs.push_back(it->path());
+        }
+        if (old_logs.size() <= kept_old_logs)
+            return;
+        // Names sort by date
+        std::sort(old_logs.begin(), old_logs.end());
+        for (size_t i = 0; i < old_logs.size() - kept_old_logs; ++i)
+            fs::remove(old_logs[i], ec);
     }
     ~FileBackend() noexcept override = default;
 
