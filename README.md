@@ -29,7 +29,7 @@ If anything there (or here) is confusing, [open an issue](../../issues) and ask.
 |---|---|---|
 | **A.** Page-table block id overflow | Newer Eden master builds log `assert current_block != 65535`, then lose the GPU about 100 s later | Fixed |
 | **B.** Oversized DMA (direct memory access) texture copy | Loses the GPU on a loading screen or map change, 2 to 25 minutes in. This is the crash in #777 | Fixed, confirmed |
-| Bright interiors and noisy textures | After about 2 hours, some rooms turn blinding white until Eden restarts | Possible fix in test build 3, not confirmed yet (see [Known issues](#known-issues)) |
+| Bright interiors and noisy textures | After about 2 hours, some rooms turn blinding white until Eden restarts | Likely cause found, fix in test build 4, not confirmed yet (see [Known issues](#known-issues)) |
 
 | Run | Machine | Build | Result |
 |---|---|---|---|
@@ -40,6 +40,8 @@ If anything there (or here) is confusing, [open an issue](../../issues) and ask.
 | 5 | RTX 5060 | Test build 1 | No device loss in two sessions of about 3 h 45 min each. The size check caught the bad copies, and the clamp never had to step in |
 | 6 | GTX 1050 | Test build 2 | No device loss in 11.5 minutes. The size check caught 11 bad copies |
 | 7 | RTX 5060 | Test build 2 | No device loss and no bright room in 20 minutes |
+| 8 | RTX 5060 | Test build 3 | One session of about 3 hours: areas turned white or tinted, and stayed that way until restart. A separate session closed in a fight with an access violation |
+| 9 | GTX 1050 | Test build 3 | Julet Town and Muse Coast went white 15 minutes in, right after the first rejected DMA uploads, and recovered on their own later |
 
 The GTX 1050 is an i7-8750H laptop with driver 546.33. The RTX 5060 is the original i7-14650HX laptop from the bug report.
 
@@ -47,17 +49,17 @@ The GTX 1050 is an i7-8750H laptop with driver 546.33. The RTX 5060 is the origi
 
 ### Bright interiors and noisy textures
 
-After about 2 hours of play, some areas become extremely bright: only the minimap and menus stay visible. It was first seen in house interiors, and has since also hit an entire outdoor desert map. Once a room breaks it stays broken, even after leaving, re-entering or loading an older save, until Eden is restarted. Any house can be affected, and rooms visited earlier keep looking normal. Some textures, such as floor tiles and character portraits, can also turn into streaky noise.
+After some time playing, from 15 minutes to a few hours, some areas become extremely bright or washed out in one colour, often the area's own fog or light colour: purple, cyan, orange. Only the minimap and menus stay visible. It was first seen in house interiors, and has since hit whole outdoor maps. Once a room breaks it stays broken, even after leaving, re-entering or loading an older save, until Eden is restarted. Any house can be affected, and rooms visited earlier keep looking normal. Some textures, such as floor tiles and character portraits, can also turn into streaky noise.
 
-This isn't caused by the crash fix: it happened before it too, but the crash stopped anyone playing that long. Because a restart fixes it and loading a save doesn't, the bad data is most likely in Eden's texture cache, which keeps textures on the GPU and only throws old ones away when memory runs low. That would explain why it takes hours. The exact cause isn't confirmed, and none of the shorter test runs so far have reproduced it.
+This isn't caused by the crash fix: it happened before it too, but the crash stopped anyone playing that long. Because a restart fixes it and loading a save doesn't, the bad data is most likely in Eden's texture cache, which keeps textures on the GPU and only throws old ones away when memory runs low. On the GTX 1050 it has also fixed itself after a while, likely because its smaller graphics memory makes the cache throw the bad texture away sooner.
 
-The best lead so far: in one log, the only DMA copy the size check sent to the slow path came about 29 minutes in, around when an outdoor map went white. That path wrote old data over textures the GPU had drawn (see [Stale writes in the slow DMA path](#stale-writes-in-the-slow-dma-path)). Test build 3 fixes that, and whether the white areas are gone is still being tested.
+Both times it went white on the GTX 1050, it started right after the game uploaded new data into small lighting textures, and the size check sent those uploads down the slow path. Eden then copied an older texture on the same memory over the fresh data (see [Stale aliases](#stale-aliases-srcvideo_coretexture_cachetexture_cacheh)). Test build 4 fixes that. Whether that ends the white areas is still being tested. Test build 3's change ([Stale writes in the slow DMA path](#stale-writes-in-the-slow-dma-path)) fixed a real bug, but not this one.
 
-Test builds 2 and 3 have switches to help reproduce it faster. See [Test switches](#test-switches). If a room turns bright for you, please [open a Crash report](../../issues/new/choose) with which house it was, roughly when, and the log.
+Test builds 2 to 4 have switches to help reproduce it faster. See [Test switches](#test-switches). If a room turns bright for you, please [open a Crash report](../../issues/new/choose) with which house it was, roughly when, and the log.
 
 ## Download
 
-Get `eden.exe` from the [Releases](../../releases) page. Use the newest one, **test build 3** (`dqx-fix-3`, title bar `9ac13ba02d`): a Release build with the crash fix, a possible fix for the bright areas, and the test switches below. The symbols zip is only needed for analysing a crash dump from that exact build.
+Get `eden.exe` from the [Releases](../../releases) page. Use the newest one, **test build 4** (`dqx-fix-4`, title bar `3287a10`): a Release build with the crash fix, a likely fix for the bright areas, dated logs, and the test tools below. The symbols zip is only needed for analysing a crash dump from that exact build.
 
 1. Install the latest [Microsoft Visual C++ Redistributable (x64)](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist). The build uses the Visual Studio 2026 runtime, and with an older one installed `eden.exe` may not start.
 2. Run `eden.exe`. Windows will show **"Windows protected your PC"**, because the file isn't signed. Click **More info**, then **Run anyway**. This only appears the first time.
@@ -65,13 +67,13 @@ Get `eden.exe` from the [Releases](../../releases) page. Use the newest one, **t
 
 Building it yourself is possible (see [Building](#building)), but it takes a few hours of setup. That's why there's a ready-made exe.
 
-If it still crashes, close Eden, then attach `%APPDATA%\eden\log\eden_log.txt` to an issue here. Copy the log before you launch Eden again, because each launch replaces it.
+If it still crashes, close Eden, then attach the log from `%APPDATA%\eden\log\` to an issue here. The current session is `eden_log.txt`. From test build 4 on, each launch renames the previous log to `eden_log_<date>_<time>.txt`, with the time it was last written (about when Eden closed), and keeps the newest 6. Older builds keep only one previous log, `eden_log.txt.old.txt`, so copy it before launching again.
 
 Before testing, turn on **Emulation > Configure > Debug > Flush log output on each line**. Eden normally writes its log in chunks, so a log can come out empty or cut short if Eden freezes or is force-closed. With this ticked, every line is saved as it happens. It costs a little performance.
 
 ### Test switches
 
-Test builds 2 and 3 have two switches for hunting the bright-room bug. Both are off unless you set them, and they only apply when Eden is started from PowerShell like this, in the folder where you unzipped it:
+Test builds 2 to 4 have two switches for hunting the bright-room bug. Both are off unless you set them, and they only apply when Eden is started from PowerShell like this, in the folder where you unzipped it:
 
     $env:EDEN_DQX_TEXCACHE_SCALE=10; $env:EDEN_DQX_TRACE=1; .\eden.exe
 
@@ -80,11 +82,17 @@ Test builds 2 and 3 have two switches for hunting the bright-room bug. Both are 
 
 Turn graphics debugging off for these runs (Emulation > Configure > Debug), because it slows the game down a lot. A good test is to go in and out of every house in a town, plus a few town exits and loading screens, for 20 to 30 minutes.
 
-To note the moment something goes wrong, paste this into a PowerShell window once, changing the path to a folder of your own:
+To note the moment something goes wrong, paste this into a PowerShell window once. Notes go to `%APPDATA%\eden\log\eden_notes.txt`, next to the logs:
 
-    function mark($t) { $s = ((Get-Date) - (Get-Process eden | Select -First 1).StartTime).TotalSeconds; $line = "[{0,12:N6}] NOTE: {1}" -f $s, $t; Add-Content "$HOME\Desktop\eden_notes.txt" $line; $line }
+    function mark($t) { $s = ((Get-Date) - (Get-Process eden | Select -First 1).StartTime).TotalSeconds; $line = "[{0,12:N6}] NOTE: {1}" -f $s, $t; Add-Content "$env:APPDATA\eden\log\eden_notes.txt" $line; $line }
 
 Then type something like `mark "bright room, inn on the east side"`. Each note is stamped with Eden's log time, so it can be matched against the log.
+
+To get screenshots automatically, run [`tools/windows/dqx-watch.ps1`](tools/windows/dqx-watch.ps1) in a PowerShell window while you play (it's also in the release zip):
+
+    powershell -ExecutionPolicy Bypass -File .\dqx-watch.ps1
+
+Every time the log shows a rejected DMA copy or a stale alias line, it saves the whole screen right away, 3 seconds later and 10 seconds later, to `%APPDATA%\eden\log\shots\`. The files are named after the log time, such as `log_889.471358s_plus3s.png`. It needs **Flush log output on each line** turned on. Stop it with Ctrl+C.
 
 ## Background
 
@@ -116,9 +124,19 @@ In Dragon Quest X, the game copies an 8×8 RGBA16F block (plus 4×4 and 2×2 lev
 
 Each line shows both what the game says the surface is and which texture Eden matched. In Dragon Quest X the game treats each address as a full 8×8 surface (64 bytes × 8 rows, 512 bytes apart), while Eden's textures there are smaller render targets the GPU drew into.
 
+### Stale aliases (`src/video_core/texture_cache/texture_cache.h`)
+
+Eden can hold several textures on the same memory, called aliases. In Dragon Quest X, the game's small 8×8 lighting textures share memory with smaller render targets the GPU drew into earlier. When the game uploads new lighting data, Eden marks all of them as changed from the CPU. When one is used, Eden reloads it from memory, then syncs it with its aliases by copying from whichever was modified most recently. Only GPU drawing counted as a modification, so the old render target looked newer, and its contents had never been reloaded. Its stale contents were copied over the fresh upload.
+
+Now, an alias changed from the CPU is reloaded from memory before anything is copied from it. The first 32 cases are logged as `Stale alias #N refreshed before sync`. This is test build 4's fix for the [bright areas](#known-issues).
+
+### Dated logs (`src/common/logging.cpp`)
+
+Each launch renames the previous `eden_log.txt` to `eden_log_<date>_<time>.txt`, using the time it was last written, and deletes all but the newest 6.
+
 ### Stale writes in the slow DMA path (`src/video_core/engines/maxwell_dma.cpp`)
 
-When Eden does a DMA copy through emulated memory, it reads the whole destination surface, puts the copied rows in, and writes the whole surface back. For copies between linear and tiled (block-linear) layouts, that read didn't first save what the GPU had drawn there. Any texture in the surface that only existed on the GPU was overwritten with old data. These copies now use the same safe read as Eden's other copy paths. This is test build 3's possible fix for the [bright areas](#known-issues).
+When Eden does a DMA copy through emulated memory, it reads the whole destination surface, puts the copied rows in, and writes the whole surface back. For copies between linear and tiled (block-linear) layouts, that read didn't first save what the GPU had drawn there. Any texture in the surface that only existed on the GPU was overwritten with old data. These copies now use the same safe read as Eden's other copy paths. This was test build 3's attempt at the [bright areas](#known-issues). It fixed a real bug, but not that one.
 
 ### Upload clamp (`src/video_core/renderer_vulkan/vk_texture_cache.cpp`)
 

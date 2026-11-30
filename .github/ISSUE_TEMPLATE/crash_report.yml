@@ -5,9 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for testing. Before filling this in, close Eden, then copy `%APPDATA%\eden\log\eden_log.txt` somewhere safe. Each launch replaces it.
+        Thanks for testing. Logs are in `%APPDATA%\eden\log\`. The current session is `eden_log.txt`. From test build 4 on, earlier sessions are kept as `eden_log_<date>_<time>.txt` (the newest 6), named after when they were last written. Older builds keep only one, `eden_log.txt.old.txt`, so copy it before launching Eden again.
 
-        If the log is empty or cut short, Eden probably froze or was force-closed before it saved the log. Check `eden_log.txt.old.txt` too, and for next time tick **Emulation > Configure > Debug > Flush log output on each line**, so every line is saved as it happens.
+        If the log is empty or cut short, Eden probably froze or was force-closed before it saved the log. For next time, tick **Emulation > Configure > Debug > Flush log output on each line**, so every line is saved as it happens.
   - type: input
     id: game
     attributes:
@@ -41,7 +41,7 @@ body:
     id: log
     attributes:
       label: Log file
-      description: Drag `eden_log.txt` into this box to attach it. If it's empty, say so and attach `eden_log.txt.old.txt` as well.
+      description: Drag the log of the session that went wrong into this box. If you used `mark` or `dqx-watch.ps1`, attach `eden_notes.txt` and the screenshots from the `shots` folder too.
     validations:
       required: true
   - type: dropdown
