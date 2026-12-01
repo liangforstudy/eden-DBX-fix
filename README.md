@@ -8,7 +8,7 @@
 
 # Eden-DBX-fix
 
-An unofficial fork of the [Eden](https://git.eden-emu.dev/eden-emu/eden/) Nintendo Switch emulator. It fixes the Vulkan "Device loss" crashes in Dragon Quest X Offline (0100E2E0152E4000), reported upstream in [Issue-Reports #777](https://github.com/eden-emulator/Issue-Reports/issues/777). The crash fix is confirmed after hours of play. A separate problem with rooms turning bright after long sessions is still being investigated, see [Known issues](#known-issues).
+An unofficial fork of the [Eden](https://git.eden-emu.dev/eden-emu/eden/) Nintendo Switch emulator. With the Goal to make Dragon Quest X Offline (0100E2E0152E4000) 100% playable in eden. It fixes the Vulkan "Device loss" crashes in Dragon Quest X Offline, reported upstream in [Issue-Reports #777](https://github.com/eden-emulator/Issue-Reports/issues/777). The crash fix is confirmed after hours of play. A separate problem with rooms turning bright after long sessions is still being investigated, see [Known issues](#known-issues).
 
 (The "DBX" in the name is a typo for DQX.)
 
